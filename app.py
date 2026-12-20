@@ -1,6 +1,5 @@
 """Verdict: a Streamlit app for a fine-tuned DistilBERT sentiment classifier."""
 import html
-import json
 from pathlib import Path
 
 import pandas as pd
@@ -111,7 +110,7 @@ def render_marked(words, scores, color):
 
 
 # ---------------------------------------------------------------- tabs
-tab_analyze, tab_batch, tab_report = st.tabs(["Analyze text", "Analyze a CSV", "Model report"])
+tab_analyze, tab_batch = st.tabs(["Analyze text", "Analyze a CSV"])
 
 with tab_analyze:
     st.subheader("Is this text positive or negative?")
@@ -176,21 +175,3 @@ with tab_batch:
         st.caption("The first 2,000 rows are processed.")
     else:
         st.caption("Your file needs one column of text. A header row is expected.")
-
-with tab_report:
-    st.subheader("How well does it perform?")
-    mfile = MODEL_DIR / "metrics.json"
-    if mfile.exists():
-        m = json.loads(mfile.read_text())
-        c = st.columns(4)
-        for col, k in zip(c, ["accuracy", "precision", "recall", "f1"]):
-            col.metric(k.upper() if k == "f1" else k.title(), f"{m[k]*100:.1f}%")
-        st.caption(f"Evaluated on {m['test_size']:,} held-out examples after training on {m['train_size']:,}.")
-    else:
-        st.write("No metrics yet. They appear here after you run `train.py`.")
-    with st.expander("How it works"):
-        st.markdown(
-            "- **Model:** DistilBERT, a distilled version of BERT with about 40% fewer parameters.\n"
-            "- **Fine-tuning:** a classification head is trained on labelled examples with the Hugging Face `Trainer`.\n"
-            "- **Highlights:** each word is removed in turn, and the drop in confidence shows how much it mattered."
-        )
