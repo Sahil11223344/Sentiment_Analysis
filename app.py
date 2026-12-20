@@ -1,4 +1,4 @@
-"""Verdict: a Streamlit app for a fine-tuned DistilBERT text classifier."""
+"""Verdict: a Streamlit app for a fine-tuned DistilBERT sentiment classifier."""
 import html
 import json
 from pathlib import Path
@@ -11,28 +11,14 @@ from transformers import AutoModelForSequenceClassification, AutoTokenizer
 st.set_page_config(page_title="Verdict · DistilBERT", page_icon="📰", layout="wide")
 
 # ---------------------------------------------------------------- config
-TASKS = {
-    "Sentiment": {
-        "key": "sentiment",
-        "fallback": "distilbert-base-uncased-finetuned-sst-2-english",
-        "question": "Is this text positive or negative?",
-        "examples": {
-            "Glowing review": "I went in with low expectations and came out grinning. The acting is sharp, the pacing never drags, and the ending actually earns its emotion.",
-            "Angry customer": "Third time the package arrived late and damaged. Support kept me on hold for 40 minutes and then hung up. I want a refund and I am done with this company.",
-            "Mixed feelings": "The camera is fantastic and the screen is gorgeous, but the battery barely lasts a day and the price is hard to justify.",
-        },
-    },
-    "Fake news": {
-        "key": "fakenews",
-        "fallback": None,
-        "question": "Does this article read like real reporting or fabricated news?",
-        "examples": {
-            "Sensational claim": "BREAKING: Scientists confirm drinking hot water with lemon cures all forms of cancer, but doctors are hiding the truth to protect big pharma profits. Share before this gets deleted!",
-            "Wire-style report": "The central bank held interest rates steady on Wednesday, saying inflation had eased but remained above its target. Officials said future decisions would depend on incoming data.",
-        },
-    },
+MODEL_DIR = Path("models") / "sentiment"
+FALLBACK_MODEL = "distilbert-base-uncased-finetuned-sst-2-english"
+EXAMPLES = {
+    "Glowing review": "I went in with low expectations and came out grinning. The acting is sharp, the pacing never drags, and the ending actually earns its emotion.",
+    "Angry customer": "Third time the package arrived late and damaged. Support kept me on hold for 40 minutes and then hung up. I want a refund and I am done with this company.",
+    "Mixed feelings": "The camera is fantastic and the screen is gorgeous, but the battery barely lasts a day and the price is hard to justify.",
 }
-COLORS = {"POSITIVE": "#0F9D8A", "REAL": "#0F9D8A", "NEGATIVE": "#D6336C", "FAKE": "#D6336C"}
+COLORS = {"POSITIVE": "#0F9D8A", "NEGATIVE": "#D6336C"}
 
 # ---------------------------------------------------------------- style
 st.markdown(
@@ -52,7 +38,7 @@ html, body, [class*="css"] { font-family: 'DM Sans', sans-serif; }
 .bar { height: 14px; background: #E6EAF2; border-radius: 2px; overflow: hidden; margin: .25rem 0 .8rem; }
 .bar > div { height: 100%; }
 .barlabel { display: flex; justify-content: space-between; font-size: .9rem; }
-.marked { font-family: 'Newsreader', serif; font-size: 1.25rem; line-height: 2; background: #fff; border: 1px solid #cfd6e4; border-radius: 4px; padding: 1rem 1.2rem; }
+.marked { font-family: 'Newsreader', serif; font-size: 1.25rem; line-height: 2; background: #fff; border: 1px solid #cfd6e4; border-radius: 4px; padding: 1rem 1.2rem; color: #14213D; }
 .marked span { padding: 0 2px; }
 .stButton > button { border-radius: 2px; font-weight: 700; border: 2px solid #14213D; }
 </style>
@@ -67,15 +53,13 @@ html, body, [class*="css"] { font-family: 'DM Sans', sans-serif; }
 # ---------------------------------------------------------------- sidebar
 with st.sidebar:
     st.header("Settings")
-    task_name = st.radio("Task", list(TASKS), help="Each task uses its own fine-tuned model.")
-    max_len = st.slider("Max tokens", 64, 512, 256, step=32)
+    max_len = st.slider("Max tokens", 64, 512, 256, step=32,
+                        help="How much of the text the model reads. Longer text is cut off.")
     explain = st.toggle("Highlight influential words", value=True)
     st.caption("Highlights come from removing one word at a time and measuring how much the confidence drops.")
 
-task = TASKS[task_name]
-model_dir = Path("models") / task["key"]
 
-
+# ---------------------------------------------------------------- model
 @st.cache_resource(show_spinner="Loading model…")
 def load_model(source: str):
     tok = AutoTokenizer.from_pretrained(source)
@@ -83,18 +67,20 @@ def load_model(source: str):
     return tok, model
 
 
-if model_dir.exists():
-    source, trained = str(model_dir), True
-elif task["fallback"]:
-    source, trained = task["fallback"], False
+if MODEL_DIR.exists():
+    source, trained = str(MODEL_DIR), True
 else:
-    st.error(f"No model found in `{model_dir}`. Train one first: `python train.py --task {task['key']}`")
-    st.stop()
+    source, trained = FALLBACK_MODEL, False
 
 if not trained:
-    st.info(f"Using the public `{source}` model. Run `python train.py --task {task['key']}` to use your own fine-tuned model.")
+    st.info(f"Using the public `{source}` model. Run `python train.py --task sentiment` to use your own fine-tuned model.")
 
-tok, model = load_model(source)
+try:
+    tok, model = load_model(source)
+except OSError:
+    st.error("Can't load the model. Check your internet connection, or place a trained model in models/sentiment.")
+    st.stop()
+
 id2label = {int(k): v for k, v in model.config.id2label.items()}
 
 
@@ -128,11 +114,11 @@ def render_marked(words, scores, color):
 tab_analyze, tab_batch, tab_report = st.tabs(["Analyze text", "Analyze a CSV", "Model report"])
 
 with tab_analyze:
-    st.subheader(task["question"])
-    example = st.selectbox("Start from an example", ["Write my own"] + list(task["examples"]))
-    default = task["examples"].get(example, "")
-    text = st.text_area("Text", value=default, height=170, key=f"text_{task['key']}_{example}",
-                        placeholder="Paste a review, headline or article…")
+    st.subheader("Is this text positive or negative?")
+    example = st.selectbox("Start from an example", ["Write my own"] + list(EXAMPLES))
+    default = EXAMPLES.get(example, "")
+    text = st.text_area("Text", value=default, height=170, key=f"text_{example}",
+                        placeholder="Paste a review, comment or message…")
 
     if st.button("Analyze text", type="primary"):
         if len(text.split()) < 3:
@@ -193,7 +179,7 @@ with tab_batch:
 
 with tab_report:
     st.subheader("How well does it perform?")
-    mfile = model_dir / "metrics.json"
+    mfile = MODEL_DIR / "metrics.json"
     if mfile.exists():
         m = json.loads(mfile.read_text())
         c = st.columns(4)
